@@ -1,0 +1,8 @@
+money: 860.00
+moneyWon: 290.00
+highScore: 290.00
+wins: 1
+losses: 5
+pushes: 3
+blackjacks: 1
+rounds: 10

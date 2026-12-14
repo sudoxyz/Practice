@@ -1,0 +1,460 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#include <stdbool.h>
+#include <string.h>
+
+#define MAX_HAND_SIZE 12
+#define DECK_SIZE 52
+#define MIN_BET 10
+#define RESHUFFLE_THRESHOLD 37
+
+int money = 1000;
+int moneyWon = 0;
+int wins = 0;
+int losses = 0;
+int pushes = 0;
+int blackjacks = 0;
+int rounds = 0;
+
+// Structure for cards
+typedef struct
+{
+    const char *rank;
+    const char *suit;
+} Card;
+
+// Structure for dealer/player hand
+typedef struct
+{
+    Card cards[MAX_HAND_SIZE];
+    int bet;
+    int count;
+} Hand;
+
+// Card suits/ranks
+const char *SUITS[] = {"♠", "♥", "♦", "♣"};
+const char *RANKS[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"};
+
+// Deck size
+Card deck[52];
+
+// Initialise the deck
+Card *createDeck()
+{
+    int index = 0;
+
+    // Loop through each rank and suit
+    for (int suit = 0; suit < 4; suit++)
+    {
+        for (int rank = 0; rank < 13; rank++)
+        {
+            deck[index].rank = RANKS[rank];
+            deck[index].suit = SUITS[suit];
+            index++;
+        }
+    }
+
+    // Shuffle the deck
+    for (int i = DECK_SIZE - 1; i > 0; i--)
+    {
+        int j = rand() % (i + 1);
+        Card temp = deck[j];
+        deck[j] = deck[i];
+        deck[i] = temp;
+    }
+
+    return deck;
+}
+
+// Clear terminal
+void clear(void)
+{
+    printf("\033[1;1H\033[2J");
+}
+
+// Get given card value
+int cardValue(int rank)
+{
+    if (rank >= 10)
+    {
+        return 10;
+    }
+    else if (rank == 1)
+    {
+        return 11;
+    }
+    else
+    {
+        return rank;
+    }
+}
+
+// Calculate hand value
+int calcHand(const Hand *hand)
+{
+    int total = 0;
+    int aces = 0;
+
+    for (int idx = 0; idx < hand->count; idx++)
+    {
+        int value = cardValue(hand->cards[idx].rank);
+        total += value;
+        if (value == 11) {
+            aces++;
+        }
+    }
+
+    while (total > 21 && aces > 0)
+    {
+        total -= 10;
+        aces--;
+    }
+
+    return total;
+}
+
+// Print given card
+void printCards(const Hand *hand, bool hideCard)
+{
+    // Print nothing if there is no card
+    if (hand->count == 0)
+    {
+        printf("\n\n\n\n\n");
+        return;
+    }
+
+    char lines[5][512] = {"", "", "", "", ""};
+    char buf[64];
+
+    for (int idx = 0; idx < hand->count; idx++)
+    {
+        // Print blank card for dealer's second card
+        if (hideCard && idx == 1)
+        {
+            strcat(lines[0], "┌─────┐ ");
+            strcat(lines[1], "│░░░░░│ ");
+            strcat(lines[2], "│░░░░░│ ");
+            strcat(lines[3], "│░░░░░│ ");
+            strcat(lines[4], "└─────┘ ");
+        }
+        else
+        {
+            const char *rank = hand->cards[idx].rank;
+            const char *suit = hand->cards[idx].suit;
+
+            strcat(lines[0], "┌─────┐ ");
+
+            snprintf(buf, sizeof(buf), "│%-2s   │ ", rank);
+            strcat(lines[1], buf);
+
+            snprintf(buf, sizeof(buf), "│  %s  │ ", suit);
+            strcat(lines[2], buf);
+
+            snprintf(buf, sizeof(buf), "│   %2s│ ", rank);
+            strcat(lines[3], buf);
+
+            strcat(lines[4], "└─────┘ ");
+        }
+    }
+
+    for (int row = 0; row < 5; row++)
+    {
+        printf("%s\n", lines[row]);
+    }
+}
+
+// Draw card from deck
+Card drawCard(Card deck[], int *deckTop)
+{
+    return deck[(*deckTop)++];
+}
+
+// Print the current dealer and player hands
+void printHand(Hand dealerHand, Hand playerHand, bool hideCard)
+{
+    clear();
+    // Hide the dealers second card and only show first card's value
+    if (hideCard)
+    {
+        printf("\nDealer's Hand: %d\n", cardValue(dealerHand.cards[0].rank));
+        printCards(&dealerHand, true);
+    }
+    else
+    {
+        printf("\nDealer's Hand %d:\n", calcHand(&dealerHand));
+        printCards(&dealerHand, false);
+    }
+
+    printf("Your Hand: %d\n", calcHand(&playerHand));
+    printCards(&playerHand, false);
+}
+
+// Dealer draws until reaching at least 17
+void playDealerTurn(Hand dealerHand, const Hand playerHand, const Card deck[], int *deckTop) {
+    printHand(dealerHand, playerHand, false);
+    while (calcHand(&dealerHand) < 17) {
+        dealerHand.cards[dealerHand.count++] = drawCard(deck, deckTop);
+        printHand(dealerHand, playerHand, false);
+    }
+}
+
+// Take bet and draw first cards
+void startDeal(Hand *playerHand, Hand *dealerHand, Card deck[], int *deckTop)
+{
+    bool validBet = false;
+    int bet = 0;
+
+    while (!validBet)
+    {
+        printf("You have £%d to bet.\n", money);
+        printf("Please enter your bet (min bet £%d): ", MIN_BET);
+
+        if (scanf("%d", &bet) != 1)
+        {
+            printf("Please enter a valid number.\n\n");
+            while (getchar() != '\n')
+                ;
+            continue;
+        }
+
+        // Validate bet
+        if (bet > money)
+        {
+            printf("You have an insufficient balance (£%d) to bet £%d\n\n", money, bet);
+        }
+        else if (bet < MIN_BET)
+        {
+            printf("£%d is less than the minimum bet (£10)\n\n", bet);
+        }
+        else
+        {
+            validBet = true;
+        }
+    }
+
+    money -= bet;
+
+    // Init dealer and player hands
+    *playerHand = (Hand){ .bet = bet, .count = 0};
+    *dealerHand = (Hand){ .bet = 0,   .count = 0};
+
+    playerHand->cards[playerHand->count++] = drawCard(deck, deckTop);
+    dealerHand->cards[dealerHand->count++] = drawCard(deck, deckTop);
+    playerHand->cards[playerHand->count++] = drawCard(deck, deckTop);
+    dealerHand->cards[dealerHand->count++] = drawCard(deck, deckTop);
+}
+
+void printStats()
+{
+    printf("%d Wins / %d Losses / %d Pushes / %d Blackjacks / %d Rounds / £%d Money Won\n\n", wins, losses, pushes, blackjacks, rounds, moneyWon);
+}
+
+
+
+int main(void)
+{
+    // Seed the deck shuffle
+    srand((unsigned int)time(NULL));
+
+    int deckTop = 0;
+    createDeck();
+
+    Hand playerHand = {0};
+    Hand dealerHand = {0};
+
+    bool keepPlaying = true;
+
+    while (keepPlaying && money >= MIN_BET)
+    {
+
+        if (money < 10)
+        {
+            clear();
+            printf("\n\nGAME OVER\n\nYou are bankrupt...\n\nGame Sats:\n");
+            printStats();
+            keepPlaying = false;
+        }
+        else
+        {
+            clear();
+            printStats();
+
+            // Regen deck when card count meets threshold (prevents overflow)
+            if (deckTop > RESHUFFLE_THRESHOLD)  
+            {
+                createDeck();
+                deckTop = 0;
+            }
+
+            startDeal(&playerHand, &dealerHand, deck, &deckTop);
+            printHand(dealerHand, playerHand, true);
+
+            bool ongoing = true;
+            bool stand = false;
+
+            // Loop while game is ongoing
+            while (ongoing)
+            {
+                int playerScore = calcHand(&playerHand);
+                int dealerScore = calcHand(&dealerHand);
+
+                // Check for blackjack
+                if (playerScore == 21 || dealerScore == 21)
+                {
+                    if (playerScore == 21 && dealerScore == 21)
+                    {
+                        money += playerHand.bet;
+                        printHand(dealerHand, playerHand, false);
+                        printf("Both you and the dealer have 21. Push.\n");
+                        ongoing = false;
+                        pushes++;
+                    }
+                    else if (playerScore == 21 && playerHand.count == 2)
+                    {
+                        money += (playerHand.bet * 1.5) + playerHand.bet;
+                        moneyWon += playerHand.bet * 1.5;
+                        printHand(dealerHand, playerHand, false);
+                        printf("Blackjack!! Pay out is 3:2. You win £%d\n", (int)(playerHand.bet * 1.5));
+                        ongoing = false;
+                        blackjacks++;
+                    }
+                    else if (dealerScore == 21)
+                    {
+                        printHand(dealerHand, playerHand, false);
+                        printf("Dealer has 21. You lose £%d\n", playerHand.bet);
+                        ongoing = false;
+                        losses++;
+                    }
+                }
+                // Check for bust
+                else if (playerScore > 21)
+                {
+                    printHand(dealerHand, playerHand, false);
+                    printf("Bust! You lose £%d\n", playerHand.bet);
+                    ongoing = false;
+                    losses++;
+                }
+                else if (dealerScore > 21)
+                {
+                    money += playerHand.bet * 2;
+                    moneyWon += playerHand.bet;
+                    printHand(dealerHand, playerHand, false);
+                    printf("Dealer bust! You win £%d\n", playerHand.bet);
+                    ongoing = false;
+                    wins++;
+                }
+
+                // Once player has stood and dealer has cards dealt, check the outcome
+                else if (playerScore > dealerScore && stand)
+                {
+                    money += playerHand.bet * 2;
+                    moneyWon += playerHand.bet;
+                    printHand(dealerHand, playerHand, false);
+                    printf("You win £%d!!\n", playerHand.bet * 2);
+                    ongoing = false;
+                    wins++;
+                }
+                else if (playerScore == dealerScore && stand)
+                {
+                    money += playerHand.bet;
+                    printHand(dealerHand, playerHand, false);
+                    printf("Push.\n");
+                    ongoing = false;
+                    pushes++;
+                }
+                else if (dealerScore > playerScore && stand)
+                {
+                    printHand(dealerHand, playerHand, false);
+                    printf("You lose £%d\n", playerHand.bet);
+                    ongoing = false;
+                    losses++;
+                }
+
+                if (ongoing)
+                {
+                    bool valid = false;
+                    char hitStandDouble = '\0';
+
+                    // Validate user input
+                    while (!valid)
+                    {
+                        printf("Hit, Stand, or Double? (h/s/d): ");
+                        scanf(" %c", &hitStandDouble);
+
+                        if (hitStandDouble == 'h' || hitStandDouble == 's' || hitStandDouble == 'd')
+                        {
+                            if (hitStandDouble == 'd')
+                            {
+                                if (playerHand.bet > money)
+                                {
+                                    printf("You have an insufficient balance (£%d) to bet another £%d\n\n", money, playerHand.bet);
+                                }
+                                else
+                                {
+                                    valid = true;
+                                }
+                            }
+                            else
+                            {
+                                valid = true;
+                            }
+                        }
+                        else
+                        {
+                            printf("\nEnter a valid move.\n");
+                        }
+                    }
+
+                    // Draw card for player and print hands
+                    if (hitStandDouble == 'h')
+                    {
+                        playerHand.cards[playerHand.count++] = drawCard(deck, &deckTop);
+                        printHand(dealerHand, playerHand, true);
+                    }
+                    // Draw cards for dealer until greater than 17 then check outcome (via stand var)
+                    else if (hitStandDouble == 's')
+                    {
+                        while (calcHand(&dealerHand) < 17)
+                        {
+                            dealerHand.cards[dealerHand.count++] = drawCard(deck, &deckTop);
+                            printHand(dealerHand, playerHand, false);
+                        }
+                        stand = true;
+                    }
+                    // Double the bet and check outcome (via stand var)
+                    else
+                    {
+                        money -= playerHand.bet;
+                        playerHand.bet += playerHand.bet;
+                        playerHand.cards[playerHand.count++] = drawCard(deck, &deckTop);
+                        printHand(dealerHand, playerHand, false);
+                        while (calcHand(&dealerHand) < 17)
+                        {
+                            dealerHand.cards[dealerHand.count++] = drawCard(deck, &deckTop);
+                            printHand(dealerHand, playerHand, false);
+                        }
+                        stand = true;
+                    }
+                }
+            }
+
+            // Simple gameplay loop
+            char ynExit;
+            printf("Would you like to play again? (y/n): ");
+            scanf(" %c", &ynExit);
+
+            if (ynExit == 'y')
+            {
+                keepPlaying = true;
+                rounds++;
+            }
+            else
+            {
+                keepPlaying = false;
+            }
+        }
+    }
+
+    return 0;
+}
